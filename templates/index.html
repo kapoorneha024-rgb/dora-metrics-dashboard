@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>DORA Metrics Dashboard</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <div class="layout">
+
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-logo">
+        <span class="logo-icon">📊</span>
+        <span class="logo-text">DORA Dashboard</span>
+      </div>
+      <nav class="sidebar-nav">
+        <p class="nav-label">Metrics</p>
+        <a href="#form-section" class="nav-item active">Overview</a>
+        <a href="#chart-section" class="nav-item">History</a>
+        <p class="nav-label">Team</p>
+        <a href="#insights-section" class="nav-item">Insights</a>
+        <a href="#retro-section" class="nav-item">Retrospective</a>
+      </nav>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main">
+
+      <!-- Header -->
+      <header class="topbar">
+        <div>
+          <p class="topbar-breadcrumb">Dashboards / DORA</p>
+          <h1 class="topbar-title">DORA Metrics Dashboard</h1>
+        </div>
+      </header>
+
+      <!-- Input Form -->
+      <section class="form-card" id="form-section">
+        <h2 class="section-title">Enter Sprint Metrics</h2>
+        <div class="form-grid">
+          <div class="form-group">
+            <label>Sprint Name</label>
+            <input type="text" id="sprint_name" placeholder="e.g. Sprint 42" />
+          </div>
+          <div class="form-group">
+            <label>Deployment Frequency <span class="unit">(per week)</span></label>
+            <input type="number" id="deployment_frequency" placeholder="e.g. 3" step="0.1" min="0"/>
+          </div>
+          <div class="form-group">
+            <label>Lead Time for Changes <span class="unit">(hours)</span></label>
+            <input type="number" id="lead_time_for_changes" placeholder="e.g. 24" step="0.1" min="0"/>
+          </div>
+          <div class="form-group">
+            <label>Change Failure Rate <span class="unit">(%)</span></label>
+            <input type="number" id="change_failure_rate" placeholder="e.g. 8" step="0.1" min="0" max="100"/>
+          </div>
+          <div class="form-group">
+            <label>Time to Restore Service <span class="unit">(hours)</span></label>
+            <input type="number" id="time_to_restore_service" placeholder="e.g. 2" step="0.1" min="0"/>
+          </div>
+        </div>
+        <button class="btn-analyze" onclick="analyze()">Analyze Sprint →</button>
+      </section>
+
+      <!-- Results Section (hidden until analysis) -->
+      <section id="results-section" class="hidden">
+
+        <!-- Tier Badge -->
+        <div class="tier-banner" id="tier-banner">
+          <div>
+            <p class="tier-label">Overall Team Tier</p>
+            <h2 class="tier-value" id="tier-value">—</h2>
+            <p class="tier-sprint" id="tier-sprint"></p>
+          </div>
+          <div class="tier-icon" id="tier-icon">🏆</div>
+        </div>
+
+        <!-- Metric Cards -->
+        <div class="cards-grid">
+          <div class="metric-card">
+            <p class="metric-name">Deployment Frequency</p>
+            <p class="metric-value" id="df-value">—</p>
+            <p class="metric-unit">deployments/week</p>
+            <span class="tier-pill" id="df-tier">—</span>
+          </div>
+          <div class="metric-card">
+            <p class="metric-name">Lead Time for Changes</p>
+            <p class="metric-value" id="lt-value">—</p>
+            <p class="metric-unit">hours</p>
+            <span class="tier-pill" id="lt-tier">—</span>
+          </div>
+          <div class="metric-card">
+            <p class="metric-name">Change Failure Rate</p>
+            <p class="metric-value" id="cfr-value">—</p>
+            <p class="metric-unit">percent</p>
+            <span class="tier-pill" id="cfr-tier">—</span>
+          </div>
+          <div class="metric-card">
+            <p class="metric-name">Time to Restore</p>
+            <p class="metric-value" id="ttr-value">—</p>
+            <p class="metric-unit">hours</p>
+            <span class="tier-pill" id="ttr-tier">—</span>
+          </div>
+        </div>
+
+        <!-- Chart -->
+        <div class="chart-card" id="chart-section">
+          <h3 class="section-title">Metric Performance</h3>
+          <canvas id="doraChart" height="60"></canvas>
+        </div>
+
+        <!-- AI Insights -->
+        <div class="insights-grid" id="insights-section">
+          <div class="insight-card">
+            <h3>📝 Summary</h3>
+            <p id="ai-narrative">—</p>
+          </div>
+          <div class="insight-card">
+            <h3>💪 Strengths</h3>
+            <ul id="ai-strengths"></ul>
+          </div>
+          <div class="insight-card">
+            <h3>🎯 Improvement Areas</h3>
+            <ul id="ai-improvements"></ul>
+          </div>
+          <div class="insight-card retro-card" id="retro-section">
+            <h3>🔁 Retrospective Question</h3>
+            <p id="ai-retro" class="retro-question">—</p>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- Loading Spinner -->
+      <div id="loading" class="hidden">
+        <div class="spinner"></div>
+        <p>Analyzing your sprint metrics...</p>
+      </div>
+
+    </main>
+  </div>
+
+  <script>
+    const TIER_COLORS = {
+      "Elite": "#22c55e",
+      "High": "#3b82f6",
+      "Medium": "#f59e0b",
+      "Low": "#ef4444"
+    };
+
+    const TIER_ICONS = {
+      "Elite": "🏆",
+      "High": "⭐",
+      "Medium": "📈",
+      "Low": "⚠️"
+    };
+
+    async function analyze() {
+      const sprintName = document.getElementById("sprint_name").value.trim();
+      const deploymentFreq = document.getElementById("deployment_frequency").value.trim();
+      const leadTime = document.getElementById("lead_time_for_changes").value.trim();
+      const changeFailure = document.getElementById("change_failure_rate").value.trim();
+      const timeToRestore = document.getElementById("time_to_restore_service").value.trim();
+
+      if (!sprintName || !deploymentFreq || !leadTime || !changeFailure || !timeToRestore) {
+        alert("Please fill in all fields before analyzing.");
+        return;
+      }
+
+      const payload = {
+        sprint_name: sprintName,
+        deployment_frequency: parseFloat(deploymentFreq),
+        lead_time_for_changes: parseFloat(leadTime),
+        change_failure_rate: parseFloat(changeFailure),
+        time_to_restore_service: parseFloat(timeToRestore)
+      };
+
+      // Show loading
+      document.getElementById("loading").classList.remove("hidden");
+      document.getElementById("results-section").classList.add("hidden");
+
+      try {
+        const response = await fetch("/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+
+        const data = await response.json();
+        renderResults(data);
+      } catch (err) {
+        alert("Something went wrong. Please try again.");
+        console.error(err);
+      } finally {
+        document.getElementById("loading").classList.add("hidden");
+      }
+    }
+
+    function renderResults(data) {
+      // Overall Tier
+      const tier = data.overall_tier;
+      document.getElementById("tier-value").textContent = tier;
+      document.getElementById("tier-sprint").textContent = data.sprint_name;
+      document.getElementById("tier-icon").textContent = TIER_ICONS[tier];
+      document.getElementById("tier-banner").style.borderLeftColor = TIER_COLORS[tier];
+
+      // Metric Cards
+      const m = data.metrics;
+      document.getElementById("df-value").textContent = m.deployment_frequency.value;
+      document.getElementById("lt-value").textContent = m.lead_time_for_changes.value;
+      document.getElementById("cfr-value").textContent = m.change_failure_rate.value;
+      document.getElementById("ttr-value").textContent = m.time_to_restore_service.value;
+
+      setTierPill("df-tier", m.deployment_frequency.tier);
+      setTierPill("lt-tier", m.lead_time_for_changes.tier);
+      setTierPill("cfr-tier", m.change_failure_rate.tier);
+      setTierPill("ttr-tier", m.time_to_restore_service.tier);
+
+      // Chart
+      renderChart(m);
+
+      // AI Insights
+      const ai = data.ai_insights;
+      document.getElementById("ai-narrative").textContent = ai.narrative;
+
+      const strengthsList = document.getElementById("ai-strengths");
+      strengthsList.innerHTML = ai.strengths.map(s => `<li>${s}</li>`).join("");
+
+      const improvementsList = document.getElementById("ai-improvements");
+      improvementsList.innerHTML = ai.improvements.map(i => `<li>${i}</li>`).join("");
+
+      document.getElementById("ai-retro").textContent = ai.retro_question;
+
+      // Show results
+      document.getElementById("results-section").classList.remove("hidden");
+      document.getElementById("results-section").scrollIntoView({ behavior: "smooth" });
+    }
+
+    function setTierPill(id, tier) {
+      const el = document.getElementById(id);
+      el.textContent = tier;
+      el.className = `tier-pill tier-${tier.toLowerCase()}`;
+    }
+
+    let doraChart = null;
+
+    function renderChart(metrics) {
+      const ctx = document.getElementById("doraChart").getContext("2d");
+
+      const tierToScore = { "Elite": 4, "High": 3, "Medium": 2, "Low": 1 };
+
+      const scores = [
+        tierToScore[metrics.deployment_frequency.tier],
+        tierToScore[metrics.lead_time_for_changes.tier],
+        tierToScore[metrics.change_failure_rate.tier],
+        tierToScore[metrics.time_to_restore_service.tier]
+      ];
+
+      if (doraChart) doraChart.destroy();
+
+      doraChart = new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels: ["Deployment Freq", "Lead Time", "Change Failure Rate", "Time to Restore"],
+          datasets: [{
+            label: "Tier Score (4 = Elite)",
+            data: scores,
+            backgroundColor: scores.map(s => {
+              const tiers = ["", "Low", "Medium", "High", "Elite"];
+              return TIER_COLORS[tiers[s]] + "CC";
+            }),
+            borderColor: scores.map(s => {
+              const tiers = ["", "Low", "Medium", "High", "Elite"];
+              return TIER_COLORS[tiers[s]] + "CC";
+            }),
+            borderRadius: 6,
+            borderWidth: 2,
+            barThickness: 48
+          }]
+        },
+        options: {
+          responsive: true,
+          scales: {
+            y: {
+              min: 0,
+              max: 4,
+              ticks: {
+                stepSize: 1,
+                callback: v => ["", "Low", "Medium", "High", "Elite"][v]
+              },
+              grid: { color: "#e5e7eb" }
+            },
+            x: { grid: { display: false } }
+          },
+          plugins: { legend: { display: false } }
+        }
+      });
+    }
+  </script>
+</body>
+</html>
